@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Kingdom Chess: Full V-Strike Archer</title>
+    <style>
+        :root {
+            --board-size: 600px; 
+            --cell-size: calc(600px / 16);
+            --light-sq: #f0d9b5;
+            --dark-sq: #b58863;
+            --kingdom-border: 3px solid #d32f2f;
+            --move-hint: rgba(46, 204, 113, 0.6); 
+            --attack-hint: rgba(231, 76, 60, 0.7);
+            --selected: rgba(52, 152, 219, 0.7);
+        }
+
+        body { display: flex; flex-direction: column; align-items: center; background: #2c3e50; color: white; font-family: sans-serif; padding-bottom: 50px; }
+        #chess-board { display: grid; grid-template-columns: repeat(16, var(--cell-size)); border: 5px solid #333; }
+        .square { width: var(--cell-size); height: var(--cell-size); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+        .light { background-color: var(--light-sq); }
+        .dark { background-color: var(--dark-sq); }
+        .k-right { border-right: var(--kingdom-border); }
+        .k-bottom { border-bottom: var(--kingdom-border); }
+        
+        .selected { background-color: var(--selected) !important; }
+        .can-move { background-color: var(--move-hint) !important; border-radius: 50%; }
+        .can-attack { background-color: var(--attack-hint) !important; border-radius: 20%; border: 2px solid #fff; box-sizing: border-box; }
+
+        .unit { width: 85%; height: 85%; border-radius: 4px; display: flex; align-items: center; justify-content: center; font-size: 16px; z-index: 2; pointer-events: none; }
+        .p1-unit { background: #3498db; color: white; border: 2px solid #2980b9; } 
+        .p2-unit { background: #e74c3c; color: white; border: 2px solid #c0392b; } 
+    </style>
+</head>
+<body>
+
+    <h1>Kingdom Chess: 16x16</h1>
+    <div id="status">Player 1 (Blue) Turn</div>
+    <div id="chess-board"></div>
+
+    <script>
+        const boardElement = document.getElementById('chess-board');
+        let selectedSquare = null;
+        let currentTurn = 'p1';
+        const cavalryCols = [2, 6, 9, 13];
+
+        function initBoard() {
+            for (let r = 0; r < 16; r++) {
+                for (let c = 0; c < 16; c++) {
+                    const sq = document.createElement('div');
+                    sq.className = `square ${(r + c) % 2 === 1 ? 'dark' : 'light'}`;
+                    sq.dataset.row = r; sq.dataset.col = c;
+                    if ((c + 1) % 4 === 0 && c !== 15) sq.classList.add('k-right');
+                    if ((r + 1) % 4 === 0 && r !== 15) sq.classList.add('k-bottom');
+
+                    if (r === 2) cavalryCols.includes(c) ? createUnit(sq, '🐎', 'p2', 'C') : createUnit(sq, '🏹', 'p2', 'A'); 
+                    if (r === 3) createUnit(sq, '🛡️', 'p2', 'S');
+                    if (r === 12) createUnit(sq, '🛡️', 'p1', 'S');
+                    if (r === 13) cavalryCols.includes(c) ? createUnit(sq, '🐎', 'p1', 'C') : createUnit(sq, '🏹', 'p1', 'A'); 
+
+                    sq.onclick = () => handleSquareClick(sq);
+                    boardElement.appendChild(sq);
+                }
+            }
+        }
+
+        function createUnit(parent, icon, owner, type) {
+            const unit = document.createElement('div');
+            unit.className = `unit ${owner}-unit`;
+            unit.innerText = icon;
+            unit.dataset.owner = owner;
+            unit.dataset.type = type;
+            parent.appendChild(unit);
+        }
+
+        function handleSquareClick(sq) {
+            const unitOnClickedSq = sq.querySelector('.unit');
+            if (unitOnClickedSq && unitOnClickedSq.dataset.owner === currentTurn) {
+                clearHighlights();
+                selectedSquare = sq;
+                sq.classList.add('selected');
+                showOptions(sq, unitOnClickedSq);
+                return;
+            }
+            if (selectedSquare) {
+                const selectedUnit = selectedSquare.querySelector('.unit');
+                if (sq.classList.contains('can-attack')) {
+                    if (unitOnClickedSq) sq.removeChild(unitOnClickedSq); 
+                    if (selectedUnit.dataset.type !== 'A') sq.appendChild(selectedUnit);
+                    endTurn();
+                } else if (sq.classList.contains('can-move')) {
+                    sq.appendChild(selectedUnit);
+                    endTurn();
+                } else {
+                    clearHighlights();
+                    selectedSquare = null;
+                }
+            }
+        }
+
+        function showOptions(sq, unit) {
+            const r = parseInt(sq.dataset.row);
+            const c = parseInt(sq.dataset.col);
+            const type = unit.dataset.type;
+            const owner = unit.dataset.owner;
+            const dir = (owner === 'p1') ? -1 : 1;
+
+            document.querySelectorAll('.square').forEach(target => {
+                const tr = parseInt(target.dataset.row);
+                const tc = parseInt(target.dataset.col);
+                const targetUnit = target.querySelector('.unit');
+                const rd = Math.abs(r - tr);
+                const cd = Math.abs(c - tc);
+
+                // --- FULL V ARCHER LOGIC ---
+                if (type === 'A') {
+                    if (tr === r + dir && tc === c && !targetUnit) target.classList.add('can-move');
+                    const isForward = (owner === 'p1') ? (tr < r) : (tr > r);
+                    if (isForward && targetUnit && targetUnit.dataset.owner !== owner) {
+                        const isStraight = (tc === c && rd <= 4); 
+                        const isFullDiagonalV = (rd === cd && rd <= 2); // Hits diagonal distance 1 AND 2
+                        if (isStraight || isFullDiagonalV) target.classList.add('can-attack');
+                    }
+                }
+                // --- CIRCLE CAVALRY ---
+                if (type === 'C') {
+                    if ((rd === 2 && cd <= 1) || (cd === 2 && rd <= 1)) {
+                        if (!targetUnit) target.classList.add('can-move');
+                        else if (targetUnit.dataset.owner !== owner) target.classList.add('can-attack');
+                    }
+                }
+                // --- SHIELD PAWN ---
+                if (type === 'S') {
+                    if (tr === r + dir && tc === c && !targetUnit) target.classList.add('can-move');
+                    if (tr === r + dir && cd === 1 && targetUnit && targetUnit.dataset.owner !== owner) target.classList.add('can-attack');
+                }
+            });
+        }
+
+        function endTurn() {
+            clearHighlights();
+            selectedSquare = null;
+            currentTurn = (currentTurn === 'p1') ? 'p2' : 'p1';
+            document.getElementById('status').innerText = `Player ${currentTurn === 'p1' ? '1 (Blue)' : '2 (Red)'} Turn`;
+        }
+
+        function clearHighlights() {
+            document.querySelectorAll('.square').forEach(s => s.classList.remove('selected', 'can-move', 'can-attack'));
+        }
+        initBoard();
+    </script>
+</body>
+</html>
